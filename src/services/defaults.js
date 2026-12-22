@@ -33,6 +33,7 @@ export const DEFAULT_CATEGORIES = [
     id: 'devops',
     name: 'DevOps',
     keywords: [
+      'devops',
       'ci/cd',
       'pipeline',
       'terraform',
@@ -45,14 +46,15 @@ export const DEFAULT_CATEGORIES = [
       'jenkins',
       'gitops',
       'argocd',
-      'build',
-      'release',
+      'build pipeline',
+      'release pipeline',
     ],
   },
   {
     id: 'devsecops',
     name: 'DevSecOps',
     keywords: [
+      'devsecops',
       'sast',
       'dast',
       'sbom',
@@ -71,6 +73,7 @@ export const DEFAULT_CATEGORIES = [
     id: 'security-engineering',
     name: 'Security Engineering',
     keywords: [
+      'security',
       'authentication',
       'oauth',
       'jwt',
@@ -92,6 +95,8 @@ export const DEFAULT_CATEGORIES = [
     id: 'cloud-ops',
     name: 'Cloud Ops',
     keywords: [
+      'cloud',
+      'cloudops',
       'aws',
       'gcp',
       'azure',
@@ -115,6 +120,7 @@ export const DEFAULT_CATEGORIES = [
     id: 'engineering',
     name: 'Engineering',
     keywords: [
+      'engineering',
       'architecture',
       'rfc',
       'adr',
@@ -135,6 +141,10 @@ export const DEFAULT_CATEGORIES = [
     id: 'mobile',
     name: 'Mobile',
     keywords: [
+      'mobile',
+      'mobile app',
+      'mobl',
+      'mobile dev',
       'ios',
       'android',
       'swift',
@@ -153,6 +163,9 @@ export const DEFAULT_CATEGORIES = [
     id: 'web',
     name: 'Web',
     keywords: [
+      'web',
+      'web app',
+      'website',
       'react',
       'typescript',
       'frontend',
@@ -173,6 +186,8 @@ export const DEFAULT_CATEGORIES = [
     id: 'system-engineering',
     name: 'System Engineering',
     keywords: [
+      'systems',
+      'system engineering',
       'linux',
       'kernel',
       'networking',

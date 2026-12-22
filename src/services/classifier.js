@@ -186,6 +186,68 @@ export const STOP_WORDS = new Set([
   'using',
   'work',
   'working',
+  // HTML entity remnants
+  'rsquo',
+  'lsquo',
+  'ldquo',
+  'rdquo',
+  'nbsp',
+  'mdash',
+  'ndash',
+  'hellip',
+  'amp',
+  'quot',
+  'apos',
+  'bull',
+  'middot',
+  // Generic filler words
+  'details',
+  'detail',
+  'general',
+  'describe',
+  'description',
+  'untitled',
+  'summary',
+  'section',
+  'example',
+  'examples',
+  'template',
+  'draft',
+  'list',
+  'version',
+  'item',
+  'items',
+  'info',
+  'information',
+  'content',
+  'requirements',
+  'requirement',
+  'getting',
+  'started',
+  'welcome',
+  'home',
+  'sample',
+  'misc',
+  'various',
+  'todo',
+  'tbd',
+]);
+
+/**
+ * Meaningful 2-character technical acronyms retained during tokenization.
+ */
+export const SHORT_TECH_TOKENS = new Set([
+  's3',
+  'ui',
+  'ux',
+  'db',
+  'qa',
+  'os',
+  'ip',
+  'vm',
+  'go',
+  'ai',
+  'ml',
 ]);
 
 /**
@@ -313,10 +375,11 @@ function normalizeLabels(labels) {
 /**
  * Converts text into normalized, meaningful engineering tokens.
  *
+ * - Strips raw HTML entities and possessive `'s` suffixes
  * - Lowercases text
  * - Preserves `ci/cd` and meaningful hyphenated terms such as `on-call` or `zero-trust`
  * - Splits other slashes/underscores and strips surrounding punctuation
- * - Removes `STOP_WORDS` and tokens shorter than 2 characters (keeping `s3`, `ui`, etc.)
+ * - Removes `STOP_WORDS` and tokens shorter than 3 characters (keeping `SHORT_TECH_TOKENS` like `s3`, `ui`, etc.)
  *
  * @param {string} text
  * @returns {string[]}
@@ -326,8 +389,12 @@ export function tokenize(text) {
     return [];
   }
 
+  // Strip raw HTML entities and possessive suffixes before normalizing separators.
   // Protect `ci/cd` before breaking other slashes (like `aws/gcp` or `ui/ux`) and underscores.
   const prepared = text
+    .replace(/&[a-zA-Z]{2,12};/g, ' ')
+    .replace(/&#x?[0-9a-fA-F]+;/g, ' ')
+    .replace(/['\u2019]s\b/gi, '')
     .toLowerCase()
     .replace(/\bci\s*\/\s*cd\b/g, ' ci/cd ')
     .replace(/[_/]+/g, (match, offset, full) => {
@@ -340,7 +407,9 @@ export function tokenize(text) {
 
   const rawTokens = prepared.match(/ci\/cd|[a-z0-9]+(?:-[a-z0-9]+)*/g) || [];
 
-  return rawTokens.filter((token) => token.length >= 2 && !STOP_WORDS.has(token));
+  return rawTokens.filter(
+    (token) => (token.length >= 3 || SHORT_TECH_TOKENS.has(token)) && !STOP_WORDS.has(token),
+  );
 }
 
 /**
@@ -414,7 +483,7 @@ export function classifyItem(item, categories = DEFAULT_CATEGORIES) {
 
   const titleText = normalizeText(safeItem.title || '');
   const labelStrings = normalizeLabels(safeItem.labels).map((label) => normalizeText(label));
-  const spaceText = normalizeText(safeItem.spaceOrProject || '');
+  const spaceText = normalizeText(`${safeItem.spaceOrProject || ''} ${safeItem.spaceName || ''}`);
   const bodyText = normalizeText(safeItem.fullText || safeItem.excerpt || '');
 
   let bestCategory = 'Uncategorized';
@@ -439,13 +508,13 @@ export function classifyItem(item, categories = DEFAULT_CATEGORIES) {
 
       let keywordScore = 0;
       if (matchesKeyword(titleText, keywordKey)) {
-        keywordScore += 3.0;
+        keywordScore += 4.0;
       }
       if (labelStrings.some((labelText) => matchesKeyword(labelText, keywordKey))) {
-        keywordScore += 2.5;
+        keywordScore += 3.0;
       }
       if (matchesKeyword(spaceText, keywordKey)) {
-        keywordScore += 1.5;
+        keywordScore += 2.5;
       }
       if (matchesKeyword(bodyText, keywordKey)) {
         keywordScore += 1.0;
@@ -559,7 +628,7 @@ export function clusterSubTopics(items) {
       const storedTokens = Array.isArray(item.tokens)
         ? item.tokens
             .map((t) => String(t || '').toLowerCase())
-            .filter((t) => t.length >= 2 && !STOP_WORDS.has(t))
+            .filter((t) => (t.length >= 3 || SHORT_TECH_TOKENS.has(t)) && !STOP_WORDS.has(t))
         : tokenize(item.excerpt || '');
 
       const titleBigrams = new Set(extractBigrams(titleTokens));
@@ -715,7 +784,7 @@ function buildDocumentFeatures({ title = '', labels = [], body = '', storedToken
   const cleanStoredTokens = Array.isArray(storedTokens)
     ? storedTokens
         .map((token) => String(token || '').toLowerCase())
-        .filter((token) => token.length >= 2 && !STOP_WORDS.has(token))
+        .filter((token) => (token.length >= 3 || SHORT_TECH_TOKENS.has(token)) && !STOP_WORDS.has(token))
     : [];
 
   const titleSet = new Set(titleTokens);

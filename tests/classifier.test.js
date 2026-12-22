@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  SHORT_TECH_TOKENS,
   STOP_WORDS,
   buildCategorySummary,
   classifyItem,
@@ -14,6 +15,7 @@ import {
   tokenize,
 } from '../src/services/classifier.js';
 import { DEFAULT_CATEGORIES } from '../src/services/defaults.js';
+import { decodeHtmlEntities, stripConfluenceHtml } from '../src/services/textUtils.js';
 
 test('tokenize preserves tech tokens, handles ci/cd & hyphens, and strips stop words', () => {
   const input =
@@ -140,7 +142,7 @@ test('classifyItem accurately classifies all 8 default categories', () => {
 });
 
 test('classifyItem respects title > labels > spaceOrProject > body weights, custom rules, and Uncategorized fallback', () => {
-  // Title weight (3.0) beats single body keyword (1.0)
+  // Title weight (4.0) beats single body keyword (1.0)
   const weighted = classifyItem({
     title: 'OAuth Token Service',
     labels: [],
@@ -148,10 +150,10 @@ test('classifyItem respects title > labels > spaceOrProject > body weights, cust
     fullText: 'Mentioning kubernetes once in the body.',
   });
   assert.equal(weighted.category, 'Security Engineering');
-  assert.equal(weighted.score, 3);
+  assert.equal(weighted.score, 4);
   assert.deepEqual(weighted.matchedKeywords, ['oauth']);
 
-  // Labels (2.5) + spaceOrProject (1.5) = 4.0 > Title (3.0)
+  // Labels (3.0) + spaceOrProject (2.5) = 5.5 > Title (4.0)
   const labelPlusSpace = classifyItem({
     title: 'OAuth Token Service',
     labels: ['terraform'],
@@ -159,7 +161,7 @@ test('classifyItem respects title > labels > spaceOrProject > body weights, cust
     fullText: '',
   });
   assert.equal(labelPlusSpace.category, 'DevOps');
-  assert.equal(labelPlusSpace.score, 4);
+  assert.equal(labelPlusSpace.score, 5.5);
 
   // Word-boundary safety: 'api' must NOT match 'fastapi'
   const boundarySafe = classifyItem({
@@ -179,7 +181,7 @@ test('classifyItem respects title > labels > spaceOrProject > body weights, cust
     customCategories,
   );
   assert.equal(customResult.category, 'ML Platform');
-  assert.equal(customResult.score, 6);
+  assert.equal(customResult.score, 8);
   assert.deepEqual(customResult.matchedKeywords, ['feature store', 'pytorch']);
 });
 
@@ -518,4 +520,94 @@ test('searchIndexItems ranks keyword matches and handles category/type filters a
     ['c2', 'j1', 'c1'],
   );
   assert.ok(blankAll.every((item) => item.matchScore === 0));
+});
+
+test('stripConfluenceHtml, tokenize, and clusterSubTopics clean HTML entities, filler words, and 2-char noise while preserving tech tokens', () => {
+  const html = `
+    <p>General&nbsp;Details&mdash;Describe&hellip; &ldquo;System&rsquo;s&rdquo; &lsquo;S3&rsquo; &amp; UI design</p>
+    <p>Untitled&#8217;s &#x2019;s double-encoded &amp;rsquo;s xy ab 01&ndash;02 &rdquo;</p>
+  `;
+
+  const plain = stripConfluenceHtml(html);
+  assert.equal(plain.includes('rsquo'), false);
+  assert.equal(plain.includes('lsquo'), false);
+  assert.equal(plain.includes('ldquo'), false);
+  assert.equal(plain.includes('rdquo'), false);
+  assert.equal(plain.includes('mdash'), false);
+  assert.equal(plain.includes('ndash'), false);
+  assert.equal(plain.includes('hellip'), false);
+  assert.equal(plain.includes('nbsp'), false);
+  assert.equal(decodeHtmlEntities('&amp;rsquo; &#8217; &#x2019;'), "' ' '");
+
+  const tokens = tokenize(plain);
+  // Zero entity remnants
+  for (const remnant of ['rsquo', 'lsquo', 'ldquo', 'rdquo', 'nbsp', 'mdash', 'ndash', 'hellip', 'amp']) {
+    assert.equal(tokens.includes(remnant), false, `Unexpected entity token: ${remnant}`);
+  }
+  // Filler words stripped
+  for (const filler of ['details', 'general', 'describe', 'untitled']) {
+    assert.equal(tokens.includes(filler), false, `Unexpected filler token: ${filler}`);
+  }
+  // 2-char noise stripped, SHORT_TECH_TOKENS retained
+  assert.equal(tokens.includes('xy'), false);
+  assert.equal(tokens.includes('ab'), false);
+  assert.equal(tokens.includes('01'), false);
+  assert.equal(tokens.includes('02'), false);
+  assert.ok(SHORT_TECH_TOKENS.has('s3'));
+  assert.ok(SHORT_TECH_TOKENS.has('ui'));
+  assert.ok(tokens.includes('s3'));
+  assert.ok(tokens.includes('ui'));
+  assert.ok(tokens.includes('system'));
+  assert.ok(tokens.includes('design'));
+
+  // clusterSubTopics never surfaces entity remnants or filler words as subTopics
+  const clustered = clusterSubTopics([
+    {
+      id: 'c10',
+      type: 'confluence',
+      title: 'Untitled General Details &rsquo;s S3 Bucket Policy',
+      category: 'Cloud Ops',
+      excerpt: plain,
+    },
+    {
+      id: 'c11',
+      type: 'confluence',
+      title: 'General Details &amp;rsquo;s S3 Encryption Policy',
+      category: 'Cloud Ops',
+      excerpt: plain,
+    },
+  ]);
+
+  assert.equal(clustered[0].subTopic.toLowerCase().includes('rsquo'), false);
+  assert.equal(clustered[0].subTopic.toLowerCase().includes('general'), false);
+  assert.equal(clustered[0].subTopic.toLowerCase().includes('details'), false);
+  assert.ok(['S3', 'Policy'].includes(clustered[0].subTopic));
+});
+
+test('classifyItem classifies Mobile requirements doc in space MD as Mobile rather than DevOps', () => {
+  const result = classifyItem({
+    title: 'Mobile app version 2.0 - Requirements List',
+    spaceOrProject: 'MD',
+    spaceName: 'Mobile Development',
+    fullText: 'Release notes for upcoming deployment window and build schedule.',
+    labels: [],
+  });
+
+  assert.equal(result.category, 'Mobile');
+  assert.ok(result.score >= 8, `Expected high Mobile confidence score, got ${result.score}`);
+});
+
+test('classifyItem applies 2.5x weight for combined spaceOrProject and spaceName', () => {
+  const result = classifyItem({
+    title: 'Quarterly Roadmap',
+    labels: [],
+    spaceOrProject: 'MOBL',
+    spaceName: 'Mobile Development',
+    fullText: '',
+  });
+
+  assert.equal(result.category, 'Mobile');
+  // 'mobl' (2.5) + 'mobile' (2.5) = 5.0
+  assert.equal(result.score, 5);
+  assert.deepEqual(result.matchedKeywords, ['mobile', 'mobl']);
 });

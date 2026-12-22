@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, {
   Badge,
   Box,
-  Button,
   Inline,
   Link,
+  LoadingButton,
   Lozenge,
   SectionMessage,
   Spinner,
@@ -25,7 +25,7 @@ const summaryCardStyles = xcss({
 
 const relatedItemStyles = xcss({
   backgroundColor: 'elevation.surface',
-  padding: 'space.100',
+  padding: 'space.150',
   borderColor: 'color.border',
   borderWidth: 'border.width',
   borderStyle: 'solid',
@@ -42,10 +42,20 @@ function getRiskAppearance(riskLevel) {
   return 'success';
 }
 
+function getRecommendationAppearance(recommendation) {
+  if (recommendation === 'Edit Existing') {
+    return 'removed';
+  }
+  if (recommendation === 'Create Complementary') {
+    return 'moved';
+  }
+  return 'success';
+}
+
 /**
- * Content Byline Item (`confluence:contentBylineItem`).
- * Wired to `getPageAnalysis` for Phase 2 live smoke-testing.
- * Note: intentionally does NOT repeat the manifest module title as a heading.
+ * Polished Content Byline Item (`confluence:contentBylineItem`).
+ * Displays duplicate risk, category, sub-topic, recommendation, and clickable
+ * related Confluence/Jira matches. Does NOT repeat the manifest module title.
  */
 const BylineApp = () => {
   const [analysis, setAnalysis] = useState(null);
@@ -79,7 +89,7 @@ const BylineApp = () => {
   return (
     <Box padding="space.200">
       <Stack space="space.150">
-        {isLoading ? (
+        {isLoading && !analysis ? (
           <Inline space="space.100" alignBlock="center">
             <Spinner size="small" />
             <Text color="color.text.subtle">Analyzing page and checking overlaps...</Text>
@@ -90,6 +100,7 @@ const BylineApp = () => {
           </SectionMessage>
         ) : (
           <>
+            {/* Summary Header */}
             <Inline spread="space-between" alignBlock="center">
               <Text weight="semibold">Duplicate risk</Text>
               <Lozenge appearance={getRiskAppearance(analysis?.riskLevel)}>
@@ -119,7 +130,7 @@ const BylineApp = () => {
                   <Text size="small" color="color.text.subtle">
                     Recommendation
                   </Text>
-                  <Lozenge appearance="default">
+                  <Lozenge appearance={getRecommendationAppearance(analysis?.recommendation)}>
                     {analysis?.recommendation || 'Safe to Create'}
                   </Lozenge>
                 </Inline>
@@ -128,29 +139,42 @@ const BylineApp = () => {
                   <Text size="small" color="color.text.subtle">
                     Related matches
                   </Text>
-                  <Badge appearance={relatedItems.length > 0 ? 'primary' : 'default'}>
+                  <Badge
+                    appearance={relatedItems.length > 0 ? 'primary' : 'default'}
+                    max={9999}
+                  >
                     {relatedItems.length}
                   </Badge>
                 </Inline>
               </Stack>
             </Box>
 
+            {/* Related Confluence Pages & Jira Issues */}
             {relatedItems.length > 0 ? (
-              <Stack space="space.075">
+              <Stack space="space.100">
                 <Text size="small" weight="semibold">
-                  Top related pages &amp; tickets
+                  Related pages &amp; tickets
                 </Text>
-                {relatedItems.slice(0, 3).map((item) => (
+                {relatedItems.map((item) => (
                   <Box key={item.id} xcss={relatedItemStyles}>
-                    <Stack space="space.050">
-                      <Inline spread="space-between" alignBlock="center">
-                        <Lozenge appearance={item.type === 'jira' ? 'inprogress' : 'default'}>
-                          {item.type === 'jira' ? item.sourceId : 'Confluence'}
-                        </Lozenge>
-                        <Badge appearance={item.score >= 60 ? 'important' : 'default'}>
+                    <Stack space="space.075">
+                      <Inline spread="space-between" alignBlock="center" shouldWrap>
+                        <Inline space="space.075" alignBlock="center" shouldWrap>
+                          <Lozenge appearance={item.type === 'jira' ? 'inprogress' : 'default'}>
+                            {item.type === 'jira' ? item.sourceId || 'Jira' : 'Confluence'}
+                          </Lozenge>
+                          {item.spaceOrProject && (
+                            <Lozenge appearance="new">{item.spaceOrProject}</Lozenge>
+                          )}
+                        </Inline>
+                        <Badge
+                          appearance={item.score >= 60 ? 'important' : 'primary'}
+                          max={9999}
+                        >
                           {`${item.score}%`}
                         </Badge>
                       </Inline>
+
                       {item.url ? (
                         <Link href={item.url} openNewTab>
                           {item.title}
@@ -158,6 +182,12 @@ const BylineApp = () => {
                       ) : (
                         <Text size="small" weight="medium">
                           {item.title}
+                        </Text>
+                      )}
+
+                      {item.excerpt && (
+                        <Text size="small" color="color.text.subtle" maxLines={2}>
+                          {item.excerpt}
                         </Text>
                       )}
                     </Stack>
@@ -173,9 +203,13 @@ const BylineApp = () => {
         )}
 
         <Inline space="space.100" alignBlock="center">
-          <Button appearance="subtle" onClick={loadAnalysis} isDisabled={isLoading}>
+          <LoadingButton
+            appearance="subtle"
+            isLoading={isLoading}
+            onClick={loadAnalysis}
+          >
             Re-check
-          </Button>
+          </LoadingButton>
         </Inline>
       </Stack>
     </Box>

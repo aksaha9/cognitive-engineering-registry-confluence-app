@@ -4,116 +4,21 @@ import {
   MAX_EXCERPT_LENGTH,
   MAX_JIRA_ISSUES,
 } from './defaults.js';
+import {
+  decodeHtmlEntities,
+  deriveJiraBrowseUrl,
+  extractAdfText,
+  extractCursorFromNextLink,
+  stripConfluenceHtml,
+} from './textUtils.js';
 
-/**
- * Decodes common HTML entities found in Confluence storage XHTML markup.
- */
-function decodeHtmlEntities(text) {
-  return text
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, code) => {
-      const parsed = Number.parseInt(code, 10);
-      return Number.isFinite(parsed) ? String.fromCharCode(parsed) : ' ';
-    })
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-      const parsed = Number.parseInt(hex, 16);
-      return Number.isFinite(parsed) ? String.fromCharCode(parsed) : ' ';
-    });
-}
-
-/**
- * Strips Confluence storage format HTML/XML (including `<ac:*>` macros and
- * `<script>`/`<style>` blocks) cleanly down to readable plain text.
- */
-export function stripConfluenceHtml(html) {
-  if (typeof html !== 'string' || !html) {
-    return '';
-  }
-
-  const withoutScripts = html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<ac:parameter[^>]*>[\s\S]*?<\/ac:parameter>/gi, ' ');
-
-  // Replace tags with a space so adjacent block elements don't glue words together.
-  const withoutTags = withoutScripts.replace(/<[^>]+>/g, ' ');
-  return decodeHtmlEntities(withoutTags).replace(/\s+/g, ' ').trim();
-}
-
-/**
- * Safely flattens a Jira Atlassian Document Format (ADF) JSON tree into plain text.
- * Handles plain strings, null/undefined, nested content arrays, hard breaks, and mentions.
- */
-export function extractAdfText(doc) {
-  if (!doc) {
-    return '';
-  }
-
-  if (typeof doc === 'string') {
-    return doc.replace(/\s+/g, ' ').trim();
-  }
-
-  const parts = [];
-
-  function walk(node) {
-    if (!node || typeof node !== 'object') {
-      return;
-    }
-
-    if (typeof node.text === 'string') {
-      parts.push(node.text);
-    }
-
-    if (node.type === 'hardBreak') {
-      parts.push(' ');
-    }
-
-    if (node.type === 'mention' && typeof node.attrs?.text === 'string') {
-      parts.push(node.attrs.text);
-    }
-
-    if (Array.isArray(node.content)) {
-      for (const child of node.content) {
-        walk(child);
-      }
-      // Add subtle boundary spacing after block-level nodes.
-      if (
-        node.type === 'paragraph' ||
-        node.type === 'heading' ||
-        node.type === 'listItem' ||
-        node.type === 'codeBlock' ||
-        node.type === 'blockquote'
-      ) {
-        parts.push(' ');
-      }
-    }
-  }
-
-  walk(doc);
-  return parts.join(' ').replace(/\s+/g, ' ').trim();
-}
-
-/**
- * Extracts the opaque `cursor` query parameter from a Confluence v2 `_links.next`
- * relative URL so we never interpolate raw path strings into Forge's `route` tag.
- */
-export function extractCursorFromNextLink(nextLink) {
-  if (typeof nextLink !== 'string' || !nextLink) {
-    return null;
-  }
-
-  try {
-    const parsed = new URL(nextLink, 'https://placeholder.invalid');
-    return parsed.searchParams.get('cursor') || null;
-  } catch {
-    return null;
-  }
-}
+export {
+  decodeHtmlEntities,
+  deriveJiraBrowseUrl,
+  extractAdfText,
+  extractCursorFromNextLink,
+  stripConfluenceHtml,
+};
 
 /**
  * Builds a clean excerpt capped at `MAX_EXCERPT_LENGTH` (240 chars).
@@ -144,27 +49,6 @@ function buildConfluenceUrl(page, siteBaseUrl) {
   }
 
   return siteBaseUrl ? `${siteBaseUrl.replace(/\/$/, '')}${webui}` : webui;
-}
-
-/**
- * Derives the Jira issue browse URL from `issue.self`.
- */
-export function deriveJiraBrowseUrl(issue) {
-  const key = issue?.key || '';
-  if (!key) {
-    return '';
-  }
-
-  if (typeof issue?.self === 'string' && issue.self) {
-    try {
-      const origin = new URL(issue.self).origin;
-      return `${origin}/browse/${key}`;
-    } catch {
-      // Fall through to relative browse URL if `self` is malformed.
-    }
-  }
-
-  return `/browse/${key}`;
 }
 
 /**
@@ -322,6 +206,7 @@ export async function crawlConfluencePages(config) {
           title: String(page.title || 'Untitled page'),
           url: buildConfluenceUrl(page, siteBaseUrl),
           spaceOrProject: spaceKey,
+          spaceName: spaceInfo?.name || '',
           excerpt: buildExcerpt(plainText),
           fullText: plainText.slice(0, 4000),
           labels: [],
