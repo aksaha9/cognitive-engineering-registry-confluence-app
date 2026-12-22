@@ -249,6 +249,10 @@ export async function saveIndex(index) {
     const nextWarnings = extraWarning ? [...warnings, extraWarning] : [...warnings];
     const indexedPages = items.filter((item) => item.type === 'confluence').length;
     const indexedIssues = items.filter((item) => item.type === 'jira').length;
+    const categoriesCount =
+      Number.isInteger(index?.totals?.categories) && index.totals.categories > 0
+        ? index.totals.categories
+        : categorySummary.filter((entry) => entry.name !== 'Uncategorized').length;
 
     return {
       version: 2,
@@ -258,7 +262,7 @@ export async function saveIndex(index) {
         totalItems: items.length,
         indexedPages,
         indexedIssues,
-        categories: categorySummary.length,
+        categories: categoriesCount,
         duplicateAlerts: overlaps.length,
       },
       categorySummary,

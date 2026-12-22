@@ -1,5 +1,6 @@
 import Resolver from '@forge/resolver';
 import {
+  buildCategorySummary,
   classifyItem,
   findRelatedItems,
   searchIndexItems,
@@ -32,17 +33,25 @@ function toErrorMessage(error, fallback) {
  * state without sending large unnecessary fields back over the bridge.
  */
 function formatStateResponse(config, index) {
+  const configuredCategories = Array.isArray(config?.categories) ? config.categories : [];
+  const items = Array.isArray(index?.items) ? index.items : [];
+  const categorySummary = buildCategorySummary(items, configuredCategories);
+
   return {
     config,
     index: {
       version: index.version || 2,
       lastSyncedAt: index.lastSyncedAt || null,
-      totals: index.totals,
-      categorySummary: index.categorySummary || [],
+      totals: {
+        ...(index.totals || {}),
+        totalItems: items.length,
+        categories: configuredCategories.length,
+      },
+      categorySummary,
       overlaps: index.overlaps || [],
       warnings: index.warnings || [],
-      // Keep items available for Phase 3 UI filtering while staying well under the 5 MB bridge limit.
-      items: index.items || [],
+      // Keep items available for UI filtering while staying well under the 5 MB bridge limit.
+      items,
     },
   };
 }

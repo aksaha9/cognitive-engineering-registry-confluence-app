@@ -710,17 +710,42 @@ export function clusterSubTopics(items) {
  * Aggregates indexed items by category into `CategorySummary[]` with
  * Confluence vs. Jira counts and sorted `subTopics`.
  *
+ * When `configuredCategories` is supplied, every configured category is
+ * guaranteed to appear in the returned summary even when it has `0` matching
+ * items. `Uncategorized` is included ONLY when its count > 0 and is always
+ * placed at the very end.
+ *
  * @param {Array<object>} items
+ * @param {Array<object>} [configuredCategories=[]]
  * @returns {Array<{ name: string, count: number, confluenceCount: number, jiraCount: number, subTopics: Array<{ name: string, count: number }> }>}
  */
-export function buildCategorySummary(items) {
-  if (!Array.isArray(items) || items.length === 0) {
+export function buildCategorySummary(items, configuredCategories = []) {
+  const safeItems = Array.isArray(items) ? items : [];
+  const safeConfigured = Array.isArray(configuredCategories) ? configuredCategories : [];
+
+  if (safeItems.length === 0 && safeConfigured.length === 0) {
     return [];
   }
 
   const categoriesMap = new Map();
 
-  for (const item of items) {
+  // Pre-seed every configured category so 0-match categories stay visible.
+  for (const rule of safeConfigured) {
+    const ruleName = typeof rule === 'string' ? rule.trim() : String(rule?.name || '').trim();
+    if (!ruleName || ruleName === 'Uncategorized' || categoriesMap.has(ruleName)) {
+      continue;
+    }
+
+    categoriesMap.set(ruleName, {
+      name: ruleName,
+      count: 0,
+      confluenceCount: 0,
+      jiraCount: 0,
+      subTopicCounts: new Map(),
+    });
+  }
+
+  for (const item of safeItems) {
     const categoryName = item?.category || 'Uncategorized';
     const subTopicName = item?.subTopic || 'General';
 
@@ -746,6 +771,7 @@ export function buildCategorySummary(items) {
   }
 
   return Array.from(categoriesMap.values())
+    .filter((bucket) => bucket.name !== 'Uncategorized' || bucket.count > 0)
     .map((bucket) => ({
       name: bucket.name,
       count: bucket.count,
@@ -755,7 +781,15 @@ export function buildCategorySummary(items) {
         .map(([name, count]) => ({ name, count }))
         .sort((a, b) => b.count - a.count || compareStrings(a.name, b.name)),
     }))
-    .sort((a, b) => b.count - a.count || compareStrings(a.name, b.name));
+    .sort((a, b) => {
+      if (a.name === 'Uncategorized' && b.name !== 'Uncategorized') {
+        return 1;
+      }
+      if (b.name === 'Uncategorized' && a.name !== 'Uncategorized') {
+        return -1;
+      }
+      return b.count - a.count || compareStrings(a.name, b.name);
+    });
 }
 
 /**

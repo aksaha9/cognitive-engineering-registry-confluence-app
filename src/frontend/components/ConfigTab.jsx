@@ -183,10 +183,13 @@ export const ConfigTab = ({ config, onSavedAndSynced }) => {
         onSavedAndSynced(syncResponse);
       }
 
+      const configuredCount =
+        syncResponse?.config?.categories?.length ?? payload.categories.length;
+
       setSaveFeedback({
         appearance: 'success',
         title: 'Configuration saved and registry re-indexed',
-        text: `Indexed ${syncResponse?.index?.totals?.totalItems || 0} items across ${syncResponse?.index?.totals?.categories || 0} categories.`,
+        text: `Indexed ${syncResponse?.index?.totals?.totalItems || 0} items across ${configuredCount} configured categories.`,
       });
     } catch (error) {
       setSaveFeedback({

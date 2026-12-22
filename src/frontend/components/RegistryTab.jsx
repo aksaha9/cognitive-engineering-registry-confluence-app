@@ -86,14 +86,27 @@ function groupItemsBySubTopic(items) {
 export const RegistryTab = ({
   categorySummary,
   items,
+  hasSynced = false,
   selectedCategory,
   onSelectCategory,
   onClearCategory,
   onSyncNow,
   isSyncing,
 }) => {
-  const safeCategories = Array.isArray(categorySummary) ? categorySummary : [];
   const safeItems = Array.isArray(items) ? items : [];
+  const rawCategories = Array.isArray(categorySummary) ? categorySummary : [];
+  // Keep Uncategorized strictly at the end and omit it when its count is 0.
+  const safeCategories = rawCategories
+    .filter((entry) => entry.name !== 'Uncategorized' || entry.count > 0)
+    .sort((a, b) => {
+      if (a.name === 'Uncategorized' && b.name !== 'Uncategorized') {
+        return 1;
+      }
+      if (b.name === 'Uncategorized' && a.name !== 'Uncategorized') {
+        return -1;
+      }
+      return 0;
+    });
 
   // Drill-down view for a single selected category
   if (selectedCategory) {
@@ -190,8 +203,8 @@ export const RegistryTab = ({
     );
   }
 
-  // Empty state before the first crawl runs
-  if (safeCategories.length === 0) {
+  // Empty state before the first crawl runs (when no configured categories are ready)
+  if (!hasSynced && safeItems.length === 0 && safeCategories.length === 0) {
     return (
       <Stack space="space.200" alignInline="center">
         <EmptyState
@@ -209,10 +222,11 @@ export const RegistryTab = ({
     );
   }
 
-  // Responsive grid of dynamic Category Tiles
+  // Responsive grid of dynamic Category Tiles (includes 0-match configured categories)
   return (
     <Inline space="space.200" rowSpace="space.200" shouldWrap alignBlock="stretch">
       {safeCategories.map((entry) => {
+        const isEmpty = entry.count === 0;
         const topSubTopics = (entry.subTopics || []).slice(0, 3);
 
         return (
@@ -222,7 +236,7 @@ export const RegistryTab = ({
                 <Heading as="h3" size="small">
                   {entry.name}
                 </Heading>
-                <Badge appearance="primary" max={9999}>
+                <Badge appearance={isEmpty ? 'default' : 'primary'} max={9999}>
                   {entry.count}
                 </Badge>
               </Inline>
@@ -232,26 +246,38 @@ export const RegistryTab = ({
                 <Lozenge appearance="inprogress">{`Jira: ${entry.jiraCount}`}</Lozenge>
               </Inline>
 
-              {topSubTopics.length > 0 && (
-                <TagGroup>
-                  {topSubTopics.map((sub) => (
-                    <Tag
-                      key={`${entry.name}-${sub.name}`}
-                      text={`${sub.name} (${sub.count})`}
-                      color="blueLight"
-                    />
-                  ))}
-                </TagGroup>
+              {isEmpty ? (
+                <Text size="small" color="color.text.subtle">
+                  No matching pages or tickets yet
+                </Text>
+              ) : (
+                topSubTopics.length > 0 && (
+                  <TagGroup>
+                    {topSubTopics.map((sub) => (
+                      <Tag
+                        key={`${entry.name}-${sub.name}`}
+                        text={`${sub.name} (${sub.count})`}
+                        color="blueLight"
+                      />
+                    ))}
+                  </TagGroup>
+                )
               )}
 
               <Inline alignInline="start">
-                <Button
-                  appearance="default"
-                  iconAfter="arrow-right"
-                  onClick={() => onSelectCategory(entry.name)}
-                >
-                  Explore Category
-                </Button>
+                {isEmpty ? (
+                  <Button appearance="subtle" isDisabled>
+                    No items yet
+                  </Button>
+                ) : (
+                  <Button
+                    appearance="default"
+                    iconAfter="arrow-right"
+                    onClick={() => onSelectCategory(entry.name)}
+                  >
+                    Explore Category
+                  </Button>
+                )}
               </Inline>
             </Stack>
           </Box>

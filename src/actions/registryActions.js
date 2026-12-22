@@ -1,4 +1,5 @@
 import {
+  buildCategorySummary,
   findRelatedItems,
   searchIndexItems,
   summarizeDuplicateRisk,
@@ -12,6 +13,30 @@ import { ensureIndexPopulated } from '../services/syncService.js';
  * which automatically runs an initial crawl if the index has never been synced
  * so evaluators never hit an empty state.
  */
+
+function formatSearchResultItem(item) {
+  const score = Number.isFinite(item?.matchScore) ? item.matchScore : 0;
+  return {
+    id: item.id,
+    sourceId: item.sourceId,
+    type: item.type,
+    title: item.title,
+    url: item.url || '',
+    spaceOrProject: item.spaceOrProject || '',
+    category: item.category || 'Uncategorized',
+    subTopic: item.subTopic || 'General',
+    excerpt: item.excerpt || '',
+    matchScore: score,
+    riskLevel: score >= 60 ? 'High' : score >= 30 ? 'Medium' : 'Low',
+    recommendation:
+      score >= 60
+        ? 'Edit Existing'
+        : score >= 30
+          ? 'Create Complementary'
+          : 'Safe to Create',
+    updatedAt: item.updatedAt || null,
+  };
+}
 
 /**
  * Handles the `search-registry` Rovo action.
@@ -28,7 +53,8 @@ export async function searchRegistry(payload) {
         : null;
 
     const { index } = await ensureIndexPopulated({ reason: 'rovo-search-registry' });
-    const results = searchIndexItems(query, index, { category, limit: 10 });
+    const rawResults = searchIndexItems(query, index, { category, limit: 10 });
+    const results = rawResults.map(formatSearchResultItem);
 
     return {
       action: 'search-registry',
@@ -66,15 +92,32 @@ export async function checkDuplicates(payload) {
         : null;
 
     const { index } = await ensureIndexPopulated({ reason: 'rovo-check-duplicates' });
-    const potentialDuplicates = topic
+    const matches = topic
       ? findRelatedItems(topic, index, { limit: 8, minScore: 15 })
       : [];
-    const risk = summarizeDuplicateRisk(potentialDuplicates);
+    const risk = summarizeDuplicateRisk(matches);
+
+    const potentialDuplicates = matches.map((match) => ({
+      id: match.id,
+      sourceId: match.sourceId,
+      type: match.type,
+      title: match.title,
+      url: match.url || '',
+      spaceOrProject: match.spaceOrProject || '',
+      category: match.category || 'Uncategorized',
+      subTopic: match.subTopic || 'General',
+      excerpt: match.excerpt || '',
+      score: match.score,
+      riskLevel: match.riskLevel,
+      recommendation: match.recommendation,
+      matchedTerms: Array.isArray(match.matchedTerms) ? match.matchedTerms : [],
+    }));
 
     return {
       action: 'check-duplicates',
       topic,
       spaceKey,
+      riskLevel: risk.riskLevel,
       duplicateRisk: risk.riskLevel,
       recommendation: risk.recommendation,
       topScore: risk.topScore,
@@ -88,6 +131,7 @@ export async function checkDuplicates(payload) {
     return {
       action: 'check-duplicates',
       error: message,
+      riskLevel: 'Low',
       duplicateRisk: 'Low',
       recommendation: 'Safe to Create',
       potentialDuplicates: [],
@@ -98,8 +142,12 @@ export async function checkDuplicates(payload) {
 /**
  * Handles the `get-category-overview` Rovo action.
  *
+ * Always computes summaries against `config.categories` so 0-match configured
+ * categories (knowledge gaps such as `DevSecOps` or `AI Security`) are
+ * included even if the stored snapshot predates a category rule update.
+ *
  * @param {object} payload - `{ category?: string }`
- * @returns {Promise<object>} Category counts, sub-topics, and top overlap alerts.
+ * @returns {Promise<object>} Category counts, sub-topics, knowledge gaps, and top overlaps.
  */
 export async function getCategoryOverview(payload) {
   try {
@@ -108,21 +156,41 @@ export async function getCategoryOverview(payload) {
         ? payload.category.trim()
         : null;
 
-    const { index } = await ensureIndexPopulated({ reason: 'rovo-category-overview' });
-    const summary = Array.isArray(index.categorySummary) ? index.categorySummary : [];
+    const { config, index } = await ensureIndexPopulated({ reason: 'rovo-category-overview' });
+    const configuredCategories = Array.isArray(config?.categories) ? config.categories : [];
+    const summary = buildCategorySummary(index.items || [], configuredCategories);
+
+    const normalizedSummary = summary.map((entry) => ({
+      name: entry.name,
+      category: entry.name,
+      count: entry.count,
+      total: entry.count,
+      confluenceCount: entry.confluenceCount,
+      jiraCount: entry.jiraCount,
+      subTopics: entry.subTopics || [],
+    }));
 
     const categories = requestedCategory
-      ? summary.filter((entry) =>
+      ? normalizedSummary.filter((entry) =>
           entry.name.toLowerCase().includes(requestedCategory.toLowerCase())
         )
-      : summary;
+      : normalizedSummary;
+
+    const emptyCategories = normalizedSummary
+      .filter((entry) => entry.name !== 'Uncategorized' && entry.count === 0)
+      .map((entry) => entry.name);
 
     return {
       action: 'get-category-overview',
       requestedCategory,
       lastSyncedAt: index.lastSyncedAt,
-      totals: index.totals,
+      configuredCategoriesCount: configuredCategories.length,
+      totals: {
+        ...(index.totals || {}),
+        categories: configuredCategories.length,
+      },
       categories,
+      emptyCategories,
       overlapCount: index.totals?.duplicateAlerts || 0,
       topOverlaps: (index.overlaps || []).slice(0, 5),
       warnings: index.warnings || [],
@@ -134,6 +202,7 @@ export async function getCategoryOverview(payload) {
       action: 'get-category-overview',
       error: message,
       categories: [],
+      emptyCategories: [],
     };
   }
 }

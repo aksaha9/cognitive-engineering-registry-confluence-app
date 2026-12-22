@@ -154,22 +154,22 @@ export async function crawlConfluencePages(config) {
       let response;
       if (spaceIdFilter && cursor) {
         response = await api.asApp().requestConfluence(
-          route`/wiki/api/v2/pages?body-format=storage&status=current&limit=50&space-id=${spaceIdFilter}&cursor=${cursor}`,
+          route`/wiki/api/v2/pages?body-format=storage&status=current&sort=-modified-date&limit=50&space-id=${spaceIdFilter}&cursor=${cursor}`,
           { headers: { Accept: 'application/json' } }
         );
       } else if (spaceIdFilter) {
         response = await api.asApp().requestConfluence(
-          route`/wiki/api/v2/pages?body-format=storage&status=current&limit=50&space-id=${spaceIdFilter}`,
+          route`/wiki/api/v2/pages?body-format=storage&status=current&sort=-modified-date&limit=50&space-id=${spaceIdFilter}`,
           { headers: { Accept: 'application/json' } }
         );
       } else if (cursor) {
         response = await api.asApp().requestConfluence(
-          route`/wiki/api/v2/pages?body-format=storage&status=current&limit=50&cursor=${cursor}`,
+          route`/wiki/api/v2/pages?body-format=storage&status=current&sort=-modified-date&limit=50&cursor=${cursor}`,
           { headers: { Accept: 'application/json' } }
         );
       } else {
         response = await api.asApp().requestConfluence(
-          route`/wiki/api/v2/pages?body-format=storage&status=current&limit=50`,
+          route`/wiki/api/v2/pages?body-format=storage&status=current&sort=-modified-date&limit=50`,
           { headers: { Accept: 'application/json' } }
         );
       }

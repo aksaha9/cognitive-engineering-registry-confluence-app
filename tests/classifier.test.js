@@ -611,3 +611,50 @@ test('classifyItem applies 2.5x weight for combined spaceOrProject and spaceName
   assert.equal(result.score, 5);
   assert.deepEqual(result.matchedKeywords, ['mobile', 'mobl']);
 });
+
+test('buildCategorySummary preserves 0-match configured categories and orders Uncategorized last only when non-empty', () => {
+  const configuredCategories = [
+    { id: 'devops', name: 'DevOps', keywords: ['kubernetes'] },
+    { id: 'devsecops', name: 'DevSecOps', keywords: ['sbom'] },
+    { id: 'ai-security', name: 'AI Security', keywords: ['prompt injection'] },
+  ];
+
+  const items = [
+    { id: '1', type: 'confluence', category: 'DevOps', subTopic: 'Kubernetes' },
+    { id: '2', type: 'jira', category: 'Uncategorized', subTopic: 'General' },
+  ];
+
+  const summary = buildCategorySummary(items, configuredCategories);
+  assert.deepEqual(
+    summary.map((entry) => entry.name),
+    ['DevOps', 'AI Security', 'DevSecOps', 'Uncategorized'],
+  );
+
+  // Zero-match configured categories must remain present with count 0.
+  assert.deepEqual(summary[1], {
+    name: 'AI Security',
+    count: 0,
+    confluenceCount: 0,
+    jiraCount: 0,
+    subTopics: [],
+  });
+  assert.deepEqual(summary[2], {
+    name: 'DevSecOps',
+    count: 0,
+    confluenceCount: 0,
+    jiraCount: 0,
+    subTopics: [],
+  });
+  assert.equal(summary[3].name, 'Uncategorized');
+  assert.equal(summary[3].count, 1);
+
+  // When no items are Uncategorized, Uncategorized is omitted completely.
+  const withoutUncategorized = buildCategorySummary(
+    [{ id: '1', type: 'confluence', category: 'DevOps', subTopic: 'Kubernetes' }],
+    configuredCategories,
+  );
+  assert.deepEqual(
+    withoutUncategorized.map((entry) => entry.name),
+    ['DevOps', 'AI Security', 'DevSecOps'],
+  );
+});

@@ -27,8 +27,8 @@ import { ConfigTab } from './components/ConfigTab';
  * Remember: `xcss` is supported only on `Box` and `Pressable` in Forge UI Kit.
  */
 const pageContainerStyles = xcss({
-  paddingBlock: 'space.300',
-  paddingInline: 'space.300',
+  paddingBlock: 'space.250',
+  paddingInline: 'space.200',
 });
 
 const kpiCardStyles = xcss({
@@ -150,7 +150,13 @@ const GlobalPageApp = () => {
     <Box xcss={pageContainerStyles}>
       <Stack space="space.300">
         {/* Header & Status Bar */}
-        <Inline spread="space-between" alignBlock="center" shouldWrap rowSpace="space.150">
+        <Inline
+          space="space.200"
+          rowSpace="space.150"
+          spread="space-between"
+          alignBlock="center"
+          shouldWrap
+        >
           <Stack space="space.050">
             <Heading as="h1" size="large">
               Cognitive Engineering Registry
@@ -165,7 +171,7 @@ const GlobalPageApp = () => {
             </Inline>
           </Stack>
 
-          <Inline space="space.100" alignBlock="center">
+          <Inline space="space.100" rowSpace="space.100" alignBlock="center" shouldWrap>
             <Button appearance="default" onClick={handleOpenRovo}>
               Ask Rovo Agent
             </Button>
@@ -247,10 +253,10 @@ const GlobalPageApp = () => {
               <Box xcss={kpiCardStyles}>
                 <Stack space="space.050">
                   <Text size="small" color="color.text.subtle">
-                    Active Categories
+                    Configured Categories
                   </Text>
                   <Heading as="span" size="large">
-                    {String(totals.categories)}
+                    {String(config?.categories?.length ?? totals.categories)}
                   </Heading>
                 </Stack>
               </Box>
@@ -284,6 +290,7 @@ const GlobalPageApp = () => {
                   <RegistryTab
                     categorySummary={index?.categorySummary || []}
                     items={index?.items || []}
+                    hasSynced={Boolean(index?.lastSyncedAt)}
                     selectedCategory={selectedCategory}
                     onSelectCategory={(name) => setSelectedCategory(name)}
                     onClearCategory={() => setSelectedCategory(null)}

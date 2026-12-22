@@ -82,10 +82,14 @@ export function buildIndexFromItems(rawItems, config, warnings = []) {
   });
 
   const clustered = clusterSubTopics(classified);
-  const categorySummary = buildCategorySummary(clustered);
+  const categorySummary = buildCategorySummary(clustered, categories);
   const overlaps = detectOverlaps(clustered, { threshold: 35, maxPairs: MAX_OVERLAPS });
   const indexedPages = clustered.filter((item) => item.type === 'confluence').length;
   const indexedIssues = clustered.filter((item) => item.type === 'jira').length;
+  const configuredCategoriesCount =
+    categories.length > 0
+      ? categories.length
+      : categorySummary.filter((entry) => entry.name !== 'Uncategorized').length;
 
   return {
     version: 2,
@@ -95,7 +99,7 @@ export function buildIndexFromItems(rawItems, config, warnings = []) {
       totalItems: clustered.length,
       indexedPages,
       indexedIssues,
-      categories: categorySummary.length,
+      categories: configuredCategoriesCount,
       duplicateAlerts: overlaps.length,
     },
     categorySummary,
@@ -110,8 +114,17 @@ export function buildIndexFromItems(rawItems, config, warnings = []) {
  */
 export async function reclassifyStoredIndex(config) {
   const existing = await getIndex();
+  const categories = config?.categories || [];
+
   if (!existing.lastSyncedAt && existing.items.length === 0) {
-    return existing;
+    return {
+      ...existing,
+      categorySummary: buildCategorySummary([], categories),
+      totals: {
+        ...existing.totals,
+        categories: categories.length,
+      },
+    };
   }
 
   const rebuilt = buildIndexFromItems(existing.items, config, existing.warnings);
