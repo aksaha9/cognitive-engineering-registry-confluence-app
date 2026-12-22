@@ -44,7 +44,7 @@ function formatSearchResultItem(item) {
  * @param {object} payload - `{ query: string, category?: string }`
  * @returns {Promise<object>} Ranked matching Confluence pages and Jira issues.
  */
-export async function searchRegistry(payload) {
+export async function searchRegistry(payload, context) {
   try {
     const query = typeof payload?.query === 'string' ? payload.query.trim() : '';
     const category =
@@ -52,7 +52,10 @@ export async function searchRegistry(payload) {
         ? payload.category.trim()
         : null;
 
-    const { index } = await ensureIndexPopulated({ reason: 'rovo-search-registry' });
+    const { index } = await ensureIndexPopulated({
+      reason: 'rovo-search-registry',
+      siteUrl: context?.siteUrl || '',
+    });
     const rawResults = searchIndexItems(query, index, { category, limit: 10 });
     const results = rawResults.map(formatSearchResultItem);
 
@@ -83,7 +86,7 @@ export async function searchRegistry(payload) {
  * @param {object} payload - `{ topic: string, spaceKey?: string }`
  * @returns {Promise<object>} Ranked overlapping items with duplicate risk assessment.
  */
-export async function checkDuplicates(payload) {
+export async function checkDuplicates(payload, context) {
   try {
     const topic = typeof payload?.topic === 'string' ? payload.topic.trim() : '';
     const spaceKey =
@@ -91,7 +94,10 @@ export async function checkDuplicates(payload) {
         ? payload.spaceKey.trim().toUpperCase()
         : null;
 
-    const { index } = await ensureIndexPopulated({ reason: 'rovo-check-duplicates' });
+    const { index } = await ensureIndexPopulated({
+      reason: 'rovo-check-duplicates',
+      siteUrl: context?.siteUrl || '',
+    });
     const matches = topic
       ? findRelatedItems(topic, index, { limit: 8, minScore: 15 })
       : [];
@@ -149,14 +155,17 @@ export async function checkDuplicates(payload) {
  * @param {object} payload - `{ category?: string }`
  * @returns {Promise<object>} Category counts, sub-topics, knowledge gaps, and top overlaps.
  */
-export async function getCategoryOverview(payload) {
+export async function getCategoryOverview(payload, context) {
   try {
     const requestedCategory =
       typeof payload?.category === 'string' && payload.category.trim().length > 0
         ? payload.category.trim()
         : null;
 
-    const { config, index } = await ensureIndexPopulated({ reason: 'rovo-category-overview' });
+    const { config, index } = await ensureIndexPopulated({
+      reason: 'rovo-category-overview',
+      siteUrl: context?.siteUrl || '',
+    });
     const configuredCategories = Array.isArray(config?.categories) ? config.categories : [];
     const summary = buildCategorySummary(index.items || [], configuredCategories);
 

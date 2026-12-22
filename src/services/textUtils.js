@@ -197,22 +197,53 @@ export function extractCursorFromNextLink(nextLink) {
 }
 
 /**
- * Derives the Jira issue browse URL from `issue.self`.
+ * Normalizes a Confluence `_links.base` URL or Forge `context.siteUrl` into a
+ * bare tenant site origin (for example `https://one-atlas-waqb.atlassian.net`).
+ *
+ * Strips trailing `/wiki` paths and explicitly rejects `api.atlassian.com` so
+ * user-facing links never point at the Forge API proxy host.
+ *
+ * @param {string} urlOrBase
+ * @returns {string}
  */
-export function deriveJiraBrowseUrl(issue) {
+export function extractSiteOrigin(urlOrBase) {
+  if (typeof urlOrBase !== 'string') {
+    return '';
+  }
+
+  const trimmed = urlOrBase.trim().replace(/\/wiki\/?$/i, '').replace(/\/+$/, '');
+  if (!trimmed) {
+    return '';
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    if (parsed.hostname.toLowerCase() === 'api.atlassian.com') {
+      return '';
+    }
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Derives the user-clickable Jira issue browse URL using the real site origin
+ * (never `issue.self`, whose host inside Forge is `api.atlassian.com`).
+ *
+ * @param {object} issue
+ * @param {string} [siteOrigin='']
+ * @returns {string}
+ */
+export function deriveJiraBrowseUrl(issue, siteOrigin = '') {
   const key = issue?.key || '';
   if (!key) {
     return '';
   }
 
-  if (typeof issue?.self === 'string' && issue.self) {
-    try {
-      const origin = new URL(issue.self).origin;
-      return `${origin}/browse/${key}`;
-    } catch {
-      // Fall through to relative browse URL if `self` is malformed.
-    }
-  }
-
-  return `/browse/${key}`;
+  const origin = extractSiteOrigin(siteOrigin);
+  return origin ? `${origin}/browse/${key}` : `/browse/${key}`;
 }

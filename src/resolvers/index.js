@@ -79,7 +79,10 @@ resolver.define('syncNow', async ({ context }) => {
       return { error: 'User context is required to trigger a manual sync.' };
     }
 
-    const { config, index } = await runRegistrySync({ reason: 'manual-ui' });
+    const { config, index } = await runRegistrySync({
+      reason: 'manual-ui',
+      siteUrl: context?.siteUrl || '',
+    });
     return {
       synced: true,
       ...formatStateResponse(config, index),
@@ -118,14 +121,17 @@ resolver.define('saveConfig', async ({ payload, context }) => {
  * `searchRegistry` — Searches indexed Confluence pages and Jira issues.
  * Auto-populates the index if no sync has occurred yet.
  */
-resolver.define('searchRegistry', async ({ payload }) => {
+resolver.define('searchRegistry', async ({ payload, context }) => {
   try {
     const query = typeof payload?.query === 'string' ? payload.query.trim() : '';
     const category = typeof payload?.category === 'string' ? payload.category.trim() : null;
     const type = typeof payload?.type === 'string' ? payload.type.trim() : null;
     const limit = Number.isInteger(payload?.limit) ? payload.limit : 20;
 
-    const { index } = await ensureIndexPopulated({ reason: 'ui-search' });
+    const { index } = await ensureIndexPopulated({
+      reason: 'ui-search',
+      siteUrl: context?.siteUrl || '',
+    });
     const results = searchIndexItems(query, index, { category, type, limit });
 
     return {
@@ -158,7 +164,10 @@ resolver.define('getPageAnalysis', async ({ payload, context }) => {
     const spaceKey =
       (context?.extension?.space?.key && String(context.extension.space.key)) || null;
 
-    const { config, index } = await ensureIndexPopulated({ reason: 'byline-analysis' });
+    const { config, index } = await ensureIndexPopulated({
+      reason: 'byline-analysis',
+      siteUrl: context?.siteUrl || '',
+    });
     const warnings = [...(index.warnings || [])];
     const pageIndexId = contentId ? `confluence:${contentId}` : null;
     const indexedItem = pageIndexId

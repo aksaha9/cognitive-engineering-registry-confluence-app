@@ -5,7 +5,7 @@ import {
   detectOverlaps,
   extractTopTokens,
 } from './classifier.js';
-import { crawlConfluencePages, crawlJiraIssues } from './crawler.js';
+import { crawlConfluencePages, crawlJiraIssues, deriveJiraBrowseUrl, extractSiteOrigin } from './crawler.js';
 import { MAX_OVERLAPS, MAX_TOKENS } from './defaults.js';
 import { getConfig, getIndex, saveIndex } from './storage.js';
 
@@ -137,17 +137,28 @@ export async function reclassifyStoredIndex(config) {
  * Executes a full cross-product crawl (Confluence + gracefully degraded Jira),
  * classifies and clusters results, detects overlaps, and persists `cer:index`.
  */
-export async function runRegistrySync({ reason = 'manual' } = {}) {
+export async function runRegistrySync({ reason = 'manual', siteUrl = '' } = {}) {
   console.log('CER sync started', { reason });
   const config = await getConfig();
+  const fallbackOrigin = extractSiteOrigin(siteUrl);
 
   // Run Confluence and Jira crawls concurrently to stay well under Forge timeouts.
   const [confluenceResult, jiraResult] = await Promise.all([
-    crawlConfluencePages(config),
-    crawlJiraIssues(config),
+    crawlConfluencePages(config, { siteUrl }),
+    crawlJiraIssues(config, { siteOrigin: fallbackOrigin }),
   ]);
 
-  const rawItems = [...confluenceResult.items, ...jiraResult.items];
+  // Always prefer the real tenant origin reported by Confluence's `_links.base`
+  // (with `context.siteUrl` fallback) so Jira links never use `api.atlassian.com`.
+  const resolvedSiteOrigin = confluenceResult.siteOrigin || fallbackOrigin;
+  const jiraItems = resolvedSiteOrigin
+    ? jiraResult.items.map((item) => ({
+        ...item,
+        url: deriveJiraBrowseUrl({ key: item.sourceId }, resolvedSiteOrigin),
+      }))
+    : jiraResult.items;
+
+  const rawItems = [...confluenceResult.items, ...jiraItems];
   const warnings = [...confluenceResult.warnings, ...jiraResult.warnings];
   const builtIndex = buildIndexFromItems(rawItems, config, warnings);
   const savedIndex = await saveIndex(builtIndex);
@@ -165,10 +176,10 @@ export async function runRegistrySync({ reason = 'manual' } = {}) {
  * Ensures the KVS index has been populated at least once before serving search
  * or Rovo agent queries, so evaluators never encounter an empty initial state.
  */
-export async function ensureIndexPopulated({ reason = 'auto' } = {}) {
+export async function ensureIndexPopulated({ reason = 'auto', siteUrl = '' } = {}) {
   const [config, index] = await Promise.all([getConfig(), getIndex()]);
   if (!index.lastSyncedAt || index.items.length === 0) {
-    return runRegistrySync({ reason });
+    return runRegistrySync({ reason, siteUrl });
   }
   return { config, index };
 }

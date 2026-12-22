@@ -15,7 +15,12 @@ import {
   tokenize,
 } from '../src/services/classifier.js';
 import { DEFAULT_CATEGORIES } from '../src/services/defaults.js';
-import { decodeHtmlEntities, stripConfluenceHtml } from '../src/services/textUtils.js';
+import {
+  decodeHtmlEntities,
+  deriveJiraBrowseUrl,
+  extractSiteOrigin,
+  stripConfluenceHtml,
+} from '../src/services/textUtils.js';
 
 test('tokenize preserves tech tokens, handles ci/cd & hyphens, and strips stop words', () => {
   const input =
@@ -657,4 +662,34 @@ test('buildCategorySummary preserves 0-match configured categories and orders Un
     withoutUncategorized.map((entry) => entry.name),
     ['DevOps', 'AI Security', 'DevSecOps'],
   );
+});
+
+test('extractSiteOrigin and deriveJiraBrowseUrl strip /wiki and never use api.atlassian.com', () => {
+  assert.equal(
+    extractSiteOrigin('https://one-atlas-waqb.atlassian.net/wiki'),
+    'https://one-atlas-waqb.atlassian.net',
+  );
+  assert.equal(
+    extractSiteOrigin('https://one-atlas-waqb.atlassian.net/wiki/'),
+    'https://one-atlas-waqb.atlassian.net',
+  );
+  assert.equal(
+    extractSiteOrigin('https://api.atlassian.com/ex/jira/abc-123/rest/api/3/issue/10001'),
+    '',
+  );
+
+  const issue = {
+    key: 'ENG-42',
+    self: 'https://api.atlassian.com/ex/jira/abc-123/rest/api/3/issue/10001',
+  };
+
+  // Uses real tenant origin from Confluence _links.base / siteUrl, never issue.self.
+  assert.equal(
+    deriveJiraBrowseUrl(issue, 'https://one-atlas-waqb.atlassian.net/wiki'),
+    'https://one-atlas-waqb.atlassian.net/browse/ENG-42',
+  );
+
+  // Rejects api.atlassian.com and falls back to relative /browse/{key}.
+  assert.equal(deriveJiraBrowseUrl(issue, issue.self), '/browse/ENG-42');
+  assert.equal(deriveJiraBrowseUrl(issue, ''), '/browse/ENG-42');
 });

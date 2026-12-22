@@ -9,6 +9,7 @@ import {
   deriveJiraBrowseUrl,
   extractAdfText,
   extractCursorFromNextLink,
+  extractSiteOrigin,
   stripConfluenceHtml,
 } from './textUtils.js';
 
@@ -17,6 +18,7 @@ export {
   deriveJiraBrowseUrl,
   extractAdfText,
   extractCursorFromNextLink,
+  extractSiteOrigin,
   stripConfluenceHtml,
 };
 
@@ -73,6 +75,7 @@ function describeError(errorOrStatus, contextLabel) {
 async function fetchConfluenceSpaces() {
   const spaceById = new Map();
   const spaceIdByKey = new Map();
+  let siteOrigin = '';
   let cursor = null;
 
   do {
@@ -91,6 +94,9 @@ async function fetchConfluenceSpaces() {
     }
 
     const data = await response.json();
+    if (!siteOrigin && data?._links?.base) {
+      siteOrigin = extractSiteOrigin(data._links.base);
+    }
     const results = Array.isArray(data?.results) ? data.results : [];
 
     for (const space of results) {
@@ -108,19 +114,24 @@ async function fetchConfluenceSpaces() {
     cursor = extractCursorFromNextLink(data?._links?.next);
   } while (cursor);
 
-  return { spaceById, spaceIdByKey };
+  return { spaceById, spaceIdByKey, siteOrigin };
 }
 
 /**
  * Crawls Confluence pages using REST API v2 with cursor pagination.
  * Caps results at `MAX_CONFLUENCE_PAGES` (150) to protect Forge timeout and KVS limits.
  */
-export async function crawlConfluencePages(config) {
+export async function crawlConfluencePages(config, { siteUrl = '' } = {}) {
   const warnings = [];
   const items = [];
+  let siteOrigin = extractSiteOrigin(siteUrl);
 
   try {
-    const { spaceById, spaceIdByKey } = await fetchConfluenceSpaces();
+    const spacesResult = await fetchConfluenceSpaces();
+    const { spaceById, spaceIdByKey } = spacesResult;
+    if (spacesResult.siteOrigin) {
+      siteOrigin = spacesResult.siteOrigin;
+    }
 
     // Resolve optional configured space keys into Confluence v2 numeric space IDs.
     const requestedSpaces = Array.isArray(config?.confluenceSpaces)
@@ -141,7 +152,7 @@ export async function crawlConfluencePages(config) {
 
       if (targetSpaceIds.length === 0) {
         warnings.push('No configured Confluence spaces matched; skipping Confluence page crawl.');
-        return { items: [], warnings };
+        return { items: [], warnings, siteOrigin };
       }
     }
 
@@ -181,6 +192,10 @@ export async function crawlConfluencePages(config) {
 
       const data = await response.json();
       const siteBaseUrl = data?._links?.base || '';
+      const pageOrigin = extractSiteOrigin(siteBaseUrl);
+      if (pageOrigin) {
+        siteOrigin = pageOrigin;
+      }
       const results = Array.isArray(data?.results) ? data.results : [];
 
       for (const page of results) {
@@ -230,7 +245,7 @@ export async function crawlConfluencePages(config) {
     warnings.push(describeError(error, 'Confluence crawl'));
   }
 
-  return { items, warnings };
+  return { items, warnings, siteOrigin };
 }
 
 /**
@@ -259,9 +274,10 @@ function buildBoundedJql(jiraProjects) {
  * this function never throws — it records a clear warning and returns `[]` so
  * Confluence indexing always completes cleanly.
  */
-export async function crawlJiraIssues(config) {
+export async function crawlJiraIssues(config, { siteOrigin = '' } = {}) {
   const warnings = [];
   const items = [];
+  const resolvedOrigin = extractSiteOrigin(siteOrigin);
 
   try {
     const jql = buildBoundedJql(config?.jiraProjects);
@@ -326,7 +342,7 @@ export async function crawlJiraIssues(config) {
           sourceId: key,
           type: 'jira',
           title: String(fields.summary || key),
-          url: deriveJiraBrowseUrl(issue),
+          url: deriveJiraBrowseUrl(issue, resolvedOrigin),
           spaceOrProject: String(fields.project?.key || 'JIRA'),
           excerpt: buildExcerpt(plainDescription),
           fullText: plainDescription.slice(0, 4000),
