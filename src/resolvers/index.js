@@ -1,67 +1,234 @@
 import Resolver from '@forge/resolver';
+import {
+  classifyItem,
+  findRelatedItems,
+  searchIndexItems,
+  summarizeDuplicateRisk,
+} from '../services/classifier.js';
+import { fetchSingleConfluencePage } from '../services/crawler.js';
+import { getConfig, getIndex, saveConfig } from '../services/storage.js';
+import {
+  ensureIndexPopulated,
+  reclassifyStoredIndex,
+  runRegistrySync,
+} from '../services/syncService.js';
 
-/**
- * Shared placeholder category list returned during Phase 1.
- * Once the background crawler and Forge Storage index are added in a later phase,
- * this data will be replaced by live aggregated counts from storage.
- */
-const STUB_CATEGORIES = [
-  { id: 'architecture', name: 'Architecture & RFCs', count: 0, status: 'Pending Sync' },
-  { id: 'apis', name: 'APIs & Services', count: 0, status: 'Pending Sync' },
-  { id: 'infrastructure', name: 'Infrastructure & DevOps', count: 0, status: 'Pending Sync' },
-  { id: 'runbooks', name: 'Runbooks & Operations', count: 0, status: 'Pending Sync' },
-];
-
-// Create a Forge Resolver instance that maps frontend `invoke('<name>')` calls
-// to backend handler functions.
 const resolver = new Resolver();
 
 /**
- * Returns the top-level registry summary for the Confluence Global Page shell.
- *
- * Forge automatically attaches request context (such as cloudId, accountId, and
- * extension metadata) on `req.context`. In Phase 1 we return clean placeholder
- * JSON so the UI renders cleanly without needing live API crawls yet.
+ * Formats a safe error message for returning as data from a Forge resolver.
+ * Per Forge best practices, resolvers must NEVER throw unhandled errors because
+ * the UI would stay stuck in a loading state with no visible feedback.
  */
-resolver.define('getRegistryOverview', async () => {
+function toErrorMessage(error, fallback) {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return fallback;
+}
+
+/**
+ * Builds a compact summary of the index payload suitable for the Global Page
+ * state without sending large unnecessary fields back over the bridge.
+ */
+function formatStateResponse(config, index) {
   return {
-    status: 'stub',
-    phase: 1,
-    lastSyncedAt: null,
-    totals: {
-      indexedPages: 0,
-      indexedIssues: 0,
-      categories: STUB_CATEGORIES.length,
-      duplicateAlerts: 0,
+    config,
+    index: {
+      version: index.version || 2,
+      lastSyncedAt: index.lastSyncedAt || null,
+      totals: index.totals,
+      categorySummary: index.categorySummary || [],
+      overlaps: index.overlaps || [],
+      warnings: index.warnings || [],
+      // Keep items available for Phase 3 UI filtering while staying well under the 5 MB bridge limit.
+      items: index.items || [],
     },
-    categories: STUB_CATEGORIES,
-    message:
-      'Phase 1 shell active. Background crawler and indexing will be enabled in a subsequent phase.',
   };
+}
+
+/**
+ * `getRegistryState` — Loads current persisted `cer:config` and `cer:index`.
+ */
+resolver.define('getRegistryState', async () => {
+  try {
+    const [config, index] = await Promise.all([getConfig(), getIndex()]);
+    return formatStateResponse(config, index);
+  } catch (error) {
+    const message = toErrorMessage(error, 'Failed to load registry state.');
+    console.error('getRegistryState failed:', message);
+    return { error: message };
+  }
 });
 
 /**
- * Returns registry indexing and duplicate-check status for the current
- * Confluence page opened via the Content Byline item.
- *
- * Optional chaining safely extracts content and space identifiers because
- * different Confluence contexts or local test payloads may omit nested fields.
+ * `syncNow` — Triggers an immediate cross-product crawl and updates KVS.
  */
-resolver.define('getPageRegistryStatus', async (req) => {
-  const contentId = req?.context?.extension?.content?.id || null;
-  const spaceKey = req?.context?.extension?.space?.key || null;
+resolver.define('syncNow', async ({ context }) => {
+  try {
+    if (!context?.accountId) {
+      return { error: 'User context is required to trigger a manual sync.' };
+    }
 
-  return {
-    status: 'stub',
-    phase: 1,
-    contentId,
-    spaceKey,
-    indexed: false,
-    category: 'Unclassified',
-    potentialDuplicates: [],
-    message:
-      'Phase 1 shell active. Duplicate detection and indexing are not yet enabled.',
-  };
+    const { config, index } = await runRegistrySync({ reason: 'manual-ui' });
+    return {
+      synced: true,
+      ...formatStateResponse(config, index),
+    };
+  } catch (error) {
+    const message = toErrorMessage(error, 'Failed to synchronize registry.');
+    console.error('syncNow failed:', message);
+    return { error: message };
+  }
+});
+
+/**
+ * `saveConfig` — Saves updated category rules, space/project filters, and
+ * crawl frequency, then re-classifies any existing indexed items in place.
+ */
+resolver.define('saveConfig', async ({ payload, context }) => {
+  try {
+    if (!context?.accountId) {
+      return { error: 'User context is required to update registry configuration.' };
+    }
+
+    const config = await saveConfig(payload);
+    const index = await reclassifyStoredIndex(config);
+    return {
+      saved: true,
+      ...formatStateResponse(config, index),
+    };
+  } catch (error) {
+    const message = toErrorMessage(error, 'Failed to save registry configuration.');
+    console.error('saveConfig failed:', message);
+    return { error: message };
+  }
+});
+
+/**
+ * `searchRegistry` — Searches indexed Confluence pages and Jira issues.
+ * Auto-populates the index if no sync has occurred yet.
+ */
+resolver.define('searchRegistry', async ({ payload }) => {
+  try {
+    const query = typeof payload?.query === 'string' ? payload.query.trim() : '';
+    const category = typeof payload?.category === 'string' ? payload.category.trim() : null;
+    const type = typeof payload?.type === 'string' ? payload.type.trim() : null;
+    const limit = Number.isInteger(payload?.limit) ? payload.limit : 20;
+
+    const { index } = await ensureIndexPopulated({ reason: 'ui-search' });
+    const results = searchIndexItems(query, index, { category, type, limit });
+
+    return {
+      query,
+      category: category || null,
+      type: type || null,
+      totalMatches: results.length,
+      results,
+      lastSyncedAt: index.lastSyncedAt,
+      warnings: index.warnings || [],
+    };
+  } catch (error) {
+    const message = toErrorMessage(error, 'Failed to search the registry.');
+    console.error('searchRegistry failed:', message);
+    return { error: message };
+  }
+});
+
+/**
+ * `getPageAnalysis` — Inspects the active Confluence page (via live `.asUser()`
+ * fetch with fallback to the stored index) and returns its broad category,
+ * sub-topic, duplicate risk assessment, and ranked related pages/tickets.
+ */
+resolver.define('getPageAnalysis', async ({ payload, context }) => {
+  try {
+    const contentId =
+      (payload?.contentId && String(payload.contentId)) ||
+      (context?.extension?.content?.id && String(context.extension.content.id)) ||
+      null;
+    const spaceKey =
+      (context?.extension?.space?.key && String(context.extension.space.key)) || null;
+
+    const { config, index } = await ensureIndexPopulated({ reason: 'byline-analysis' });
+    const warnings = [...(index.warnings || [])];
+    const pageIndexId = contentId ? `confluence:${contentId}` : null;
+    const indexedItem = pageIndexId
+      ? index.items.find((item) => item.id === pageIndexId) || null
+      : null;
+
+    let livePage = null;
+    if (contentId) {
+      const fetchResult = await fetchSingleConfluencePage(contentId);
+      livePage = fetchResult.page;
+      if (fetchResult.warning) {
+        warnings.push(fetchResult.warning);
+      }
+    }
+
+    const analysisTarget = livePage || indexedItem;
+    if (!analysisTarget) {
+      return {
+        contentId,
+        spaceKey,
+        title: null,
+        indexed: false,
+        category: 'Uncategorized',
+        subTopic: 'General',
+        riskLevel: 'Low',
+        recommendation: 'Safe to Create',
+        topScore: 0,
+        relatedItems: [],
+        lastSyncedAt: index.lastSyncedAt,
+        warnings,
+      };
+    }
+
+    const classification = classifyItem(
+      {
+        title: analysisTarget.title || '',
+        labels: analysisTarget.labels || [],
+        spaceOrProject: spaceKey || indexedItem?.spaceOrProject || '',
+        excerpt: analysisTarget.excerpt || '',
+        fullText: analysisTarget.fullText || analysisTarget.excerpt || '',
+      },
+      config.categories
+    );
+
+    const relatedItems = findRelatedItems(
+      {
+        title: analysisTarget.title || '',
+        text: analysisTarget.fullText || analysisTarget.excerpt || '',
+        labels: analysisTarget.labels || [],
+      },
+      index,
+      {
+        excludeId: pageIndexId,
+        limit: 5,
+        minScore: 15,
+      }
+    );
+
+    const risk = summarizeDuplicateRisk(relatedItems);
+
+    return {
+      contentId,
+      spaceKey: spaceKey || indexedItem?.spaceOrProject || null,
+      title: analysisTarget.title || null,
+      indexed: Boolean(indexedItem),
+      category: classification.category,
+      subTopic: indexedItem?.subTopic || 'General',
+      riskLevel: risk.riskLevel,
+      recommendation: risk.recommendation,
+      topScore: risk.topScore,
+      relatedItems,
+      lastSyncedAt: index.lastSyncedAt,
+      warnings,
+    };
+  } catch (error) {
+    const message = toErrorMessage(error, 'Failed to analyze this Confluence page.');
+    console.error('getPageAnalysis failed:', message);
+    return { error: message };
+  }
 });
 
 // Export the compiled definitions map referenced by `index.handler` in manifest.yml.

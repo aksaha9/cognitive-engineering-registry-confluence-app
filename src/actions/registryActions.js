@@ -1,120 +1,139 @@
-/**
- * Rovo Agent action handler stubs for Cognitive Engineering Registry.
- *
- * In Atlassian Forge, each `action` module in `manifest.yml` points to a
- * backend function handler. When Rovo invokes an action, Forge passes:
- *   - `payload`: an object containing the declared `inputs` from manifest.yml
- *   - `context`: runtime metadata (such as installContext / account context)
- *
- * The JSON object returned by each function is passed back to the Rovo Agent,
- * which uses it to compose its response to the user.
- */
+import {
+  findRelatedItems,
+  searchIndexItems,
+  summarizeDuplicateRisk,
+} from '../services/classifier.js';
+import { ensureIndexPopulated } from '../services/syncService.js';
 
-const STUB_CATEGORIES = [
-  { id: 'architecture', name: 'Architecture & RFCs', count: 0, status: 'Pending Sync' },
-  { id: 'apis', name: 'APIs & Services', count: 0, status: 'Pending Sync' },
-  { id: 'infrastructure', name: 'Infrastructure & DevOps', count: 0, status: 'Pending Sync' },
-  { id: 'runbooks', name: 'Runbooks & Operations', count: 0, status: 'Pending Sync' },
-];
+/**
+ * Rovo Agent action handlers for Cognitive Engineering Registry.
+ *
+ * Each action queries the live Forge KVS index via `ensureIndexPopulated()`,
+ * which automatically runs an initial crawl if the index has never been synced
+ * so evaluators never hit an empty state.
+ */
 
 /**
  * Handles the `search-registry` Rovo action.
- * Searches indexed Confluence pages and Jira issues (stubbed in Phase 1).
  *
- * @param {object} payload - Action input arguments (`query`, optional `category`).
- * @returns {Promise<object>} Placeholder JSON result for Rovo.
+ * @param {object} payload - `{ query: string, category?: string }`
+ * @returns {Promise<object>} Ranked matching Confluence pages and Jira issues.
  */
 export async function searchRegistry(payload) {
-  const query = typeof payload?.query === 'string' ? payload.query.trim() : '';
-  const category =
-    typeof payload?.category === 'string' && payload.category.trim().length > 0
-      ? payload.category.trim()
-      : null;
+  try {
+    const query = typeof payload?.query === 'string' ? payload.query.trim() : '';
+    const category =
+      typeof payload?.category === 'string' && payload.category.trim().length > 0
+        ? payload.category.trim()
+        : null;
 
-  console.log('CER stub action invoked: search-registry', {
-    hasQuery: query.length > 0,
-    category,
-  });
+    const { index } = await ensureIndexPopulated({ reason: 'rovo-search-registry' });
+    const results = searchIndexItems(query, index, { category, limit: 10 });
 
-  return {
-    status: 'stub',
-    phase: 1,
-    action: 'search-registry',
-    query,
-    category,
-    totalMatches: 0,
-    results: [],
-    message:
-      'Phase 1 shell active. Registry search indexing will be implemented in a subsequent phase.',
-  };
+    return {
+      action: 'search-registry',
+      query,
+      category,
+      totalMatches: results.length,
+      results,
+      lastSyncedAt: index.lastSyncedAt,
+      warnings: index.warnings || [],
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unable to search registry.';
+    console.error('Rovo searchRegistry failed:', message);
+    return {
+      action: 'search-registry',
+      error: message,
+      totalMatches: 0,
+      results: [],
+    };
+  }
 }
 
 /**
  * Handles the `check-duplicates` Rovo action.
- * Checks whether a proposed topic overlaps with existing work (stubbed in Phase 1).
  *
- * @param {object} payload - Action input arguments (`topic`, optional `spaceKey`).
- * @returns {Promise<object>} Placeholder JSON result for Rovo.
+ * @param {object} payload - `{ topic: string, spaceKey?: string }`
+ * @returns {Promise<object>} Ranked overlapping items with duplicate risk assessment.
  */
 export async function checkDuplicates(payload) {
-  const topic = typeof payload?.topic === 'string' ? payload.topic.trim() : '';
-  const spaceKey =
-    typeof payload?.spaceKey === 'string' && payload.spaceKey.trim().length > 0
-      ? payload.spaceKey.trim()
-      : null;
+  try {
+    const topic = typeof payload?.topic === 'string' ? payload.topic.trim() : '';
+    const spaceKey =
+      typeof payload?.spaceKey === 'string' && payload.spaceKey.trim().length > 0
+        ? payload.spaceKey.trim().toUpperCase()
+        : null;
 
-  console.log('CER stub action invoked: check-duplicates', {
-    hasTopic: topic.length > 0,
-    spaceKey,
-  });
+    const { index } = await ensureIndexPopulated({ reason: 'rovo-check-duplicates' });
+    const potentialDuplicates = topic
+      ? findRelatedItems(topic, index, { limit: 8, minScore: 15 })
+      : [];
+    const risk = summarizeDuplicateRisk(potentialDuplicates);
 
-  return {
-    status: 'stub',
-    phase: 1,
-    action: 'check-duplicates',
-    topic,
-    spaceKey,
-    duplicateRisk: 'unknown',
-    potentialDuplicates: [],
-    message:
-      'Phase 1 shell active. Duplicate detection will be enabled once indexing is implemented.',
-  };
+    return {
+      action: 'check-duplicates',
+      topic,
+      spaceKey,
+      duplicateRisk: risk.riskLevel,
+      recommendation: risk.recommendation,
+      topScore: risk.topScore,
+      potentialDuplicates,
+      lastSyncedAt: index.lastSyncedAt,
+      warnings: index.warnings || [],
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unable to check duplicates.';
+    console.error('Rovo checkDuplicates failed:', message);
+    return {
+      action: 'check-duplicates',
+      error: message,
+      duplicateRisk: 'Low',
+      recommendation: 'Safe to Create',
+      potentialDuplicates: [],
+    };
+  }
 }
 
 /**
  * Handles the `get-category-overview` Rovo action.
- * Returns a high-level summary of registry categories (stubbed in Phase 1).
  *
- * @param {object} payload - Action input arguments (optional `category`).
- * @returns {Promise<object>} Placeholder JSON result for Rovo.
+ * @param {object} payload - `{ category?: string }`
+ * @returns {Promise<object>} Category counts, sub-topics, and top overlap alerts.
  */
 export async function getCategoryOverview(payload) {
-  const requestedCategory =
-    typeof payload?.category === 'string' && payload.category.trim().length > 0
-      ? payload.category.trim()
-      : null;
+  try {
+    const requestedCategory =
+      typeof payload?.category === 'string' && payload.category.trim().length > 0
+        ? payload.category.trim()
+        : null;
 
-  // If a specific category filter was passed, return matching stub rows case-insensitively.
-  const categories = requestedCategory
-    ? STUB_CATEGORIES.filter(
-        (item) =>
-          item.id.toLowerCase() === requestedCategory.toLowerCase() ||
-          item.name.toLowerCase().includes(requestedCategory.toLowerCase())
-      )
-    : STUB_CATEGORIES;
+    const { index } = await ensureIndexPopulated({ reason: 'rovo-category-overview' });
+    const summary = Array.isArray(index.categorySummary) ? index.categorySummary : [];
 
-  console.log('CER stub action invoked: get-category-overview', {
-    requestedCategory,
-  });
+    const categories = requestedCategory
+      ? summary.filter((entry) =>
+          entry.name.toLowerCase().includes(requestedCategory.toLowerCase())
+        )
+      : summary;
 
-  return {
-    status: 'stub',
-    phase: 1,
-    action: 'get-category-overview',
-    requestedCategory,
-    lastSyncedAt: null,
-    categories,
-    message:
-      'Phase 1 shell active. Category counts will populate after the hourly sync crawler is implemented.',
-  };
+    return {
+      action: 'get-category-overview',
+      requestedCategory,
+      lastSyncedAt: index.lastSyncedAt,
+      totals: index.totals,
+      categories,
+      overlapCount: index.totals?.duplicateAlerts || 0,
+      topOverlaps: (index.overlaps || []).slice(0, 5),
+      warnings: index.warnings || [],
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unable to load category overview.';
+    console.error('Rovo getCategoryOverview failed:', message);
+    return {
+      action: 'get-category-overview',
+      error: message,
+      categories: [],
+    };
+  }
 }

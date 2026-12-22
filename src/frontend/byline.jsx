@@ -4,6 +4,7 @@ import ForgeReconciler, {
   Box,
   Button,
   Inline,
+  Link,
   Lozenge,
   SectionMessage,
   Spinner,
@@ -13,10 +14,6 @@ import ForgeReconciler, {
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
 
-/**
- * Compact summary card style for the Content Byline popup.
- * Uses ADS elevation and spacing tokens validated for Forge UI Kit `xcss`.
- */
 const summaryCardStyles = xcss({
   backgroundColor: 'elevation.surface.sunken',
   padding: 'space.150',
@@ -26,46 +23,58 @@ const summaryCardStyles = xcss({
   borderRadius: 'radius.small',
 });
 
+const relatedItemStyles = xcss({
+  backgroundColor: 'elevation.surface',
+  padding: 'space.100',
+  borderColor: 'color.border',
+  borderWidth: 'border.width',
+  borderStyle: 'solid',
+  borderRadius: 'radius.small',
+});
+
+function getRiskAppearance(riskLevel) {
+  if (riskLevel === 'High') {
+    return 'removed';
+  }
+  if (riskLevel === 'Medium') {
+    return 'moved';
+  }
+  return 'success';
+}
+
 /**
- * Content Byline Item shell (`confluence:contentBylineItem`).
- *
- * IMPORTANT ADS / UI KIT RULE:
- * Do NOT repeat the module title ("Cognitive Registry Check") as a heading here.
- * Confluence automatically renders the manifest `title` in the popup header chrome,
- * so adding a duplicate heading would clutter the compact byline view.
+ * Content Byline Item (`confluence:contentBylineItem`).
+ * Wired to `getPageAnalysis` for Phase 2 live smoke-testing.
+ * Note: intentionally does NOT repeat the manifest module title as a heading.
  */
 const BylineApp = () => {
-  const [statusData, setStatusData] = useState(null);
+  const [analysis, setAnalysis] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
 
-  /**
-   * Fetches the placeholder indexing and duplicate-check status for the current
-   * Confluence page from the `getPageRegistryStatus` backend resolver.
-   */
-  const loadStatus = useCallback(async () => {
+  const loadAnalysis = useCallback(async () => {
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
-      const response = await invoke('getPageRegistryStatus');
-      setStatusData(response);
+      const response = await invoke('getPageAnalysis');
+      if (response?.error) {
+        setErrorMessage(response.error);
+      } else {
+        setAnalysis(response);
+      }
     } catch (error) {
-      setErrorMessage(
-        error?.message || 'Unable to check registry status for this page.'
-      );
+      setErrorMessage(error?.message || 'Unable to analyze this page right now.');
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadStatus();
-  }, [loadStatus]);
+    loadAnalysis();
+  }, [loadAnalysis]);
 
-  const duplicateCount = Array.isArray(statusData?.potentialDuplicates)
-    ? statusData.potentialDuplicates.length
-    : 0;
+  const relatedItems = Array.isArray(analysis?.relatedItems) ? analysis.relatedItems : [];
 
   return (
     <Box padding="space.200">
@@ -73,23 +82,21 @@ const BylineApp = () => {
         {isLoading ? (
           <Inline space="space.100" alignBlock="center">
             <Spinner size="small" />
-            <Text color="color.text.subtle">Checking registry status...</Text>
+            <Text color="color.text.subtle">Analyzing page and checking overlaps...</Text>
           </Inline>
         ) : errorMessage ? (
-          <SectionMessage appearance="error" title="Check failed">
+          <SectionMessage appearance="error" title="Analysis failed">
             <Text>{errorMessage}</Text>
           </SectionMessage>
         ) : (
           <>
-            {/* Compact Status Row */}
             <Inline spread="space-between" alignBlock="center">
-              <Text weight="semibold">Index status</Text>
-              <Lozenge appearance={statusData?.indexed ? 'success' : 'default'}>
-                {statusData?.indexed ? 'Indexed' : 'Not Indexed (Stub)'}
+              <Text weight="semibold">Duplicate risk</Text>
+              <Lozenge appearance={getRiskAppearance(analysis?.riskLevel)}>
+                {analysis?.riskLevel || 'Low'}
               </Lozenge>
             </Inline>
 
-            {/* Page Registry Metadata Summary */}
             <Box xcss={summaryCardStyles}>
               <Stack space="space.100">
                 <Inline spread="space-between" alignBlock="center">
@@ -97,48 +104,76 @@ const BylineApp = () => {
                     Category
                   </Text>
                   <Text size="small" weight="medium">
-                    {statusData?.category || 'Unclassified'}
+                    {analysis?.category || 'Uncategorized'}
                   </Text>
                 </Inline>
 
                 <Inline spread="space-between" alignBlock="center">
                   <Text size="small" color="color.text.subtle">
-                    Potential duplicates
+                    Sub-topic
                   </Text>
-                  <Badge appearance="default">{duplicateCount}</Badge>
+                  <Text size="small">{analysis?.subTopic || 'General'}</Text>
                 </Inline>
 
-                {statusData?.contentId && (
-                  <Inline spread="space-between" alignBlock="center">
-                    <Text size="small" color="color.text.subtle">
-                      Page ID
-                    </Text>
-                    <Text size="small">{statusData.contentId}</Text>
-                  </Inline>
-                )}
+                <Inline spread="space-between" alignBlock="center">
+                  <Text size="small" color="color.text.subtle">
+                    Recommendation
+                  </Text>
+                  <Lozenge appearance="default">
+                    {analysis?.recommendation || 'Safe to Create'}
+                  </Lozenge>
+                </Inline>
 
-                {statusData?.spaceKey && (
-                  <Inline spread="space-between" alignBlock="center">
-                    <Text size="small" color="color.text.subtle">
-                      Space
-                    </Text>
-                    <Text size="small">{statusData.spaceKey}</Text>
-                  </Inline>
-                )}
+                <Inline spread="space-between" alignBlock="center">
+                  <Text size="small" color="color.text.subtle">
+                    Related matches
+                  </Text>
+                  <Badge appearance={relatedItems.length > 0 ? 'primary' : 'default'}>
+                    {relatedItems.length}
+                  </Badge>
+                </Inline>
               </Stack>
             </Box>
 
-            <SectionMessage appearance="information" title="Phase 1 placeholder">
-              <Text>
-                {statusData?.message ||
-                  'Duplicate prevention checks will run automatically once indexing is enabled.'}
-              </Text>
-            </SectionMessage>
+            {relatedItems.length > 0 ? (
+              <Stack space="space.075">
+                <Text size="small" weight="semibold">
+                  Top related pages &amp; tickets
+                </Text>
+                {relatedItems.slice(0, 3).map((item) => (
+                  <Box key={item.id} xcss={relatedItemStyles}>
+                    <Stack space="space.050">
+                      <Inline spread="space-between" alignBlock="center">
+                        <Lozenge appearance={item.type === 'jira' ? 'inprogress' : 'default'}>
+                          {item.type === 'jira' ? item.sourceId : 'Confluence'}
+                        </Lozenge>
+                        <Badge appearance={item.score >= 60 ? 'important' : 'default'}>
+                          {`${item.score}%`}
+                        </Badge>
+                      </Inline>
+                      {item.url ? (
+                        <Link href={item.url} openNewTab>
+                          {item.title}
+                        </Link>
+                      ) : (
+                        <Text size="small" weight="medium">
+                          {item.title}
+                        </Text>
+                      )}
+                    </Stack>
+                  </Box>
+                ))}
+              </Stack>
+            ) : (
+              <SectionMessage appearance="success" title="No strong overlaps found">
+                <Text>This page does not closely overlap with existing indexed items.</Text>
+              </SectionMessage>
+            )}
           </>
         )}
 
         <Inline space="space.100" alignBlock="center">
-          <Button appearance="subtle" onClick={loadStatus} isDisabled={isLoading}>
+          <Button appearance="subtle" onClick={loadAnalysis} isDisabled={isLoading}>
             Re-check
           </Button>
         </Inline>
