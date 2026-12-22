@@ -161,6 +161,23 @@ forge install
 
 ---
 
+## Support
+
+For bug reports, feature requests, or questions about **Cognitive Engineering Registry**, please open an issue on [GitHub Issues](https://github.com/aksaha9/cognitive-engineering-registry-confluence-app/issues).
+
+---
+
+## Privacy
+
+**Cognitive Engineering Registry** is designed with privacy and data residency first:
+
+- **100% Runs on Atlassian:** The app runs entirely on Atlassian Forge Cloud infrastructure.
+- **Minimal Metadata Only:** Stores only compact Confluence page and Jira issue metadata (titles, URLs, space/project keys, short plain-text excerpts, labels, categories, sub-topics, and domain tokens) along with admin configuration inside **Atlassian Forge Key-Value Store (KVS)**, isolated per app installation.
+- **No Personal Data:** Does not collect, store, or process personal data (PII).
+- **Zero External Transfers:** Sends **zero data to external servers** — the app declares no `permissions.external` egress rules and uses no external API keys or third-party LLM services.
+
+---
+
 ## License
 
 Licensed under the [MIT License](LICENSE). Copyright (c) 2026 Ashish Kumar Saha.
