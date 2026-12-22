@@ -1,0 +1,21 @@
+modules:
+  confluence:globalPage:
+    - key: cognitive-engineering-registry-hello-world-global-page
+      resource: main
+      render: native
+      resolver:
+        function: resolver
+      title: cognitive-engineering-registry
+      route: hello-world
+  function:
+    - key: resolver
+      handler: index.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+app:
+  runtime:
+    name: nodejs26.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/dcf292a4-cf49-4d8f-837a-44a659da0716
