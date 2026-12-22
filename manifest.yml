@@ -1,21 +1,108 @@
 modules:
   confluence:globalPage:
-    - key: cognitive-engineering-registry-hello-world-global-page
+    - key: cer-global-page
       resource: main
       render: native
       resolver:
-        function: resolver
-      title: cognitive-engineering-registry
-      route: hello-world
+        function: cer-resolver
+      title: Cognitive Engineering Registry
+      route: cognitive-engineering-registry
+  confluence:contentBylineItem:
+    - key: cer-content-byline
+      resource: byline
+      render: native
+      resolver:
+        function: cer-resolver
+      title: Cognitive Registry Check
+      tooltip: Check Cognitive Engineering Registry status and potential duplicates
+  rovo:agent:
+    - key: cer-discovery-agent
+      name: Cognitive Eng Registry
+      description: Helps engineering teams discover existing docs, designs, and initiatives in the Cognitive Engineering Registry and prevent duplicate work.
+      prompt: resource:agent-prompts;agent-prompt.md
+      conversationStarters:
+        - Search the registry for existing authentication or API services
+        - Check if my proposed project duplicates any existing work
+        - Show an overview of engineering knowledge categories
+      actions:
+        - search-registry
+        - check-duplicates
+        - get-category-overview
+  action:
+    - key: search-registry
+      name: Search Cognitive Registry
+      function: cer-search-registry
+      actionVerb: GET
+      description: Search indexed Confluence pages and Jira issues in the Cognitive Engineering Registry by keyword or engineering category.
+      inputs:
+        query:
+          title: Search Query
+          type: string
+          required: true
+          description: Keywords, component name, or topic to search for in the registry.
+        category:
+          title: Category Filter
+          type: string
+          required: false
+          description: Optional engineering category to narrow search results.
+    - key: check-duplicates
+      name: Check for Duplicate Work
+      function: cer-check-duplicates
+      actionVerb: GET
+      description: Check whether a proposed engineering initiative, RFC, or feature overlaps with existing work in the Cognitive Engineering Registry.
+      inputs:
+        topic:
+          title: Proposed Topic or Title
+          type: string
+          required: true
+          description: Title or short summary of the proposed work or Confluence page.
+        spaceKey:
+          title: Confluence Space Key
+          type: string
+          required: false
+          description: Optional Confluence space key for contextual duplicate checks.
+    - key: get-category-overview
+      name: Get Category Overview
+      function: cer-category-overview
+      actionVerb: GET
+      description: Retrieve a high-level summary of engineering knowledge categories and entry counts in the Cognitive Engineering Registry.
+      inputs:
+        category:
+          title: Category Name
+          type: string
+          required: false
+          description: Optional specific category to inspect; omit to retrieve all categories.
+  scheduledTrigger:
+    - key: cer-hourly-sync-trigger
+      function: cer-sync-registry
+      interval: hour
   function:
-    - key: resolver
+    - key: cer-resolver
       handler: index.handler
+    - key: cer-search-registry
+      handler: index.searchRegistry
+    - key: cer-check-duplicates
+      handler: index.checkDuplicates
+    - key: cer-category-overview
+      handler: index.getCategoryOverview
+    - key: cer-sync-registry
+      handler: index.syncRegistry
 resources:
   - key: main
     path: src/frontend/index.jsx
+  - key: byline
+    path: src/frontend/byline.jsx
+  - key: agent-prompts
+    path: prompts
+permissions:
+  scopes:
+    - read:page:confluence
+    - read:space:confluence
+    - read:jira-work
+    - storage:app
 app:
   runtime:
-    name: nodejs26.x
+    name: nodejs24.x
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/dcf292a4-cf49-4d8f-837a-44a659da0716
